@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arbeitszeit</title>
+<meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161a18" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-512.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f4ee; --card: #fff; --text: #1d2420; --muted: #5c665f; --line: #dedbd0;
+  --go: #1f6b4a; --on-go: #fff; --pause: #f0d79a; --on-pause: #3d2e05; --stop: #a63a2b; --on-stop: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161a18; --card: #212724; --text: #eef1ee; --muted: #a3aea7; --line: #38403b;
+    --go: #6cc79c; --on-go: #0c2419; --pause: #d9b65e; --on-pause: #2b2003; --stop: #e88b7c; --on-stop: #35100a;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0 auto; max-width: 32rem; background: var(--bg); color: var(--text);
+  font: 1.125rem/1.4 system-ui, sans-serif;
+  padding: calc(env(safe-area-inset-top) + 1rem) 1rem calc(env(safe-area-inset-bottom) + 1.5rem);
+}
+button, input { font: inherit; color: inherit; }
+button {
+  min-height: 3rem; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: .75rem;
+  background: var(--card); cursor: pointer; touch-action: manipulation;
+}
+button:disabled { opacity: .35; cursor: default; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+
+#hint { background: var(--pause); color: var(--on-pause); padding: .75rem 1rem; border-radius: .75rem; margin: 0 0 1rem; }
+
+#timer { text-align: center; padding: 1.5rem 0 2rem; }
+#status { margin: 0; color: var(--muted); }
+#clock { font-size: 4rem; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 0 1.25rem; }
+.actions { display: flex; gap: .75rem; }
+.actions button { flex: 1; }
+#timer button { min-height: 4.5rem; font-size: 1.4rem; font-weight: 600; border: 0; }
+.go { background: var(--go); color: var(--on-go); border: 0; }
+.pause { background: var(--pause); color: var(--on-pause); }
+.stop { background: var(--stop); color: var(--on-stop); }
+
+.tabs { display: flex; gap: .25rem; padding: .25rem; background: var(--line); border-radius: .9rem; }
+.tabs button { flex: 1; border: 0; background: transparent; }
+.tabs [aria-pressed=true] { background: var(--card); font-weight: 600; }
+.nav { display: flex; align-items: center; margin-top: .75rem; }
+.nav h2 { flex: 1; text-align: center; font-size: 1.125rem; margin: 0; }
+.nav button { width: 3rem; padding: 0; font-size: 1.5rem; }
+#total { text-align: center; font-size: 2rem; font-weight: 600; margin: .5rem 0 1rem; }
+
+#list { list-style: none; margin: 0 0 1rem; padding: 0; background: var(--card); border-radius: .9rem; overflow: hidden; }
+#list li + li { border-top: 1px solid var(--line); }
+#list button {
+  width: 100%; border: 0; border-radius: 0; background: none; padding: .75rem 1rem;
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem; text-align: left;
+}
+#list button:focus-visible { outline-offset: -3px; }
+#list small { display: block; white-space: pre-line; color: var(--muted); font-size: 1rem; }
+#list b { white-space: nowrap; font-weight: 600; }
+#empty { text-align: center; color: var(--muted); }
+footer { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 2rem; }
+footer button { border: 0; background: none; color: var(--muted); font-size: 1rem; text-decoration: underline; }
+
+dialog { width: min(28rem, calc(100vw - 2rem)); border: 0; border-radius: 1rem; background: var(--bg); color: var(--text); padding: 1.25rem; }
+dialog::backdrop { background: #0008; }
+dialog h2 { margin: 0 0 1rem; font-size: 1.35rem; }
+label { display: block; margin-bottom: .75rem; min-width: 0; flex: 1; }
+.pair { display: flex; gap: .75rem; }
+input:not([type=file]) {
+  display: block; width: 100%; min-width: 0; min-height: 3rem; margin-top: .25rem; padding: .5rem .75rem;
+  border: 1px solid var(--line); border-radius: .75rem; background: var(--card); -webkit-appearance: none; appearance: none;
+}
+#result { display: block; min-height: 3.2rem; margin: .25rem 0 .5rem; }
+#delete { width: 100%; margin-top: .75rem; color: var(--stop); background: none; border: 0; }
+</style>
+</head>
+<body>
+<p id="hint" hidden>Bitte zuerst installieren: unten auf <b>Teilen</b> tippen, dann <b>Zum Home-Bildschirm</b>. Danach die App nur noch über das neue Symbol öffnen.</p>
+
+<main>
+  <section id="timer" aria-label="Zeiterfassung">
+    <p id="status" role="status"></p>
+    <p id="clock"></p>
+    <div class="actions">
+      <button id="start" class="go">Start</button>
+      <button id="pause" class="pause">Pause</button>
+      <button id="resume" class="go">Weiter</button>
+      <button id="stop" class="stop">Stopp</button>
+    </div>
+  </section>
+
+  <section aria-label="Übersicht">
+    <div class="tabs">
+      <button id="week">Woche</button>
+      <button id="month">Monat</button>
+    </div>
+    <div class="nav">
+      <button id="prev" aria-label="Zurück">‹</button>
+      <h2 id="label"></h2>
+      <button id="next" aria-label="Vor">›</button>
+    </div>
+    <p id="total"></p>
+    <ul id="list"></ul>
+    <p id="empty">Noch keine Einträge.</p>
+    <div class="actions">
+      <button id="add">Zeit nachtragen</button>
+      <button id="copy">Als Text kopieren</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <button id="export">Sicherung speichern</button>
+  <button id="import">Sicherung laden</button>
+  <input id="file" type="file" hidden>
+</footer>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="form">
+    <h2 id="editor-title"></h2>
+    <label>Datum <input id="f-date" type="date" required></label>
+    <div class="pair">
+      <label>Von <input id="f-start" type="time" required></label>
+      <label>Bis <input id="f-end" type="time" required></label>
+    </div>
+    <label>Pause in Minuten <input id="f-pause" type="number" inputmode="numeric" min="0" step="1"></label>
+    <output id="result"></output>
+    <div class="actions">
+      <button type="button" id="cancel">Abbrechen</button>
+      <button id="save" class="go">Speichern</button>
+    </div>
+    <button type="button" id="delete">Eintrag löschen</button>
+  </form>
+</dialog>
+
+<script type="module">
+import { minutes, workedMs, pause, resume, finish, period, isoWeek, fromForm, mergeBackup } from './logic.js';
+
+const $ = id => document.getElementById(id);
+const KEY = 'arbeitszeit';
+const state = JSON.parse(localStorage.getItem(KEY)) ?? { entries: [], running: null };
+let kind = 'week';
+let anchor = null; // null follows the current date
+let editing = null;
+
+const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render(); };
+
+const time = ms => new Date(ms).toLocaleTimeString('de', { hour: '2-digit', minute: '2-digit' });
+const day = (d, opts) => new Date(d).toLocaleDateString('de', opts);
+const isoDate = d => new Date(d).toLocaleDateString('sv');
+const duration = min => `${Math.floor(min / 60)} Std. ${min % 60} Min.`;
+const pad = n => String(n).padStart(2, '0');
+
+function renderClock() {
+  const run = state.running;
+  const s = run ? Math.max(0, Math.floor(workedMs(run, Date.now()) / 1000)) : 0;
+  $('clock').textContent = `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+}
+
+// Entries of the displayed period, newest first.
+function shownEntries() {
+  const { from, to } = period(kind, anchor ?? new Date());
+  return state.entries.filter(e => e.start >= from && e.start < to).sort((a, b) => b.start - a.start);
+}
+
+function render() {
+  const run = state.running;
+  $('status').textContent = !run ? 'Nicht gestartet'
+    : run.pausedAt ? `Pause seit ${time(run.pausedAt)}` : `Läuft seit ${time(run.start)}`;
+  $('start').hidden = !!run;
+  $('stop').hidden = !run;
+  $('pause').hidden = !run || !!run.pausedAt;
+  $('resume').hidden = !run?.pausedAt;
+  renderClock();
+
+  const { from, to } = period(kind, anchor ?? new Date());
+  $('week').ariaPressed = kind === 'week';
+  $('month').ariaPressed = kind === 'month';
+  $('next').disabled = to > new Date();
+  $('label').textContent = kind === 'month'
+    ? day(from, { month: 'long', year: 'numeric' })
+    : `KW ${isoWeek(from)}: ${day(from, { day: 'numeric', month: 'short' })} – ${day(to - 1, { day: 'numeric', month: 'short' })}`;
+
+  const shown = shownEntries();
+  $('copy').disabled = !shown.length;
+  $('total').textContent = duration(shown.reduce((sum, e) => sum + minutes(e), 0));
+  $('empty').hidden = shown.length > 0;
+  $('list').hidden = !shown.length;
+  $('list').replaceChildren(...shown.map(e => {
+    const li = document.createElement('li'), row = document.createElement('button');
+    const info = document.createElement('span'), detail = document.createElement('small'), sum = document.createElement('b');
+    detail.textContent = `${time(e.start)} – ${time(e.end)}${e.pause ? `\n${e.pause} Min. Pause` : ''}`;
+    info.append(day(e.start, { weekday: 'short', day: 'numeric', month: 'long' }), detail);
+    sum.textContent = duration(minutes(e));
+    row.append(info, sum);
+    row.onclick = () => openEditor(e);
+    li.append(row);
+    return li;
+  }));
+}
+
+function show(date) {
+  const { from, to } = period(kind, date), now = new Date();
+  anchor = now >= from && now < to ? null : date;
+  render();
+}
+
+$('start').onclick = () => { state.running = { start: Date.now(), pausedMs: 0, pausedAt: null }; save(); };
+$('pause').onclick = () => { state.running = pause(state.running, Date.now()); save(); };
+$('resume').onclick = () => { state.running = resume(state.running, Date.now()); save(); };
+$('stop').onclick = () => {
+  state.entries.push({ id: crypto.randomUUID(), ...finish(state.running, Date.now()) });
+  state.running = null;
+  anchor = null;
+  save();
+};
+
+$('week').onclick = () => { kind = 'week'; show(anchor ?? new Date()); };
+$('month').onclick = () => { kind = 'month'; show(anchor ?? new Date()); };
+$('prev').onclick = () => show(new Date(period(kind, anchor ?? new Date()).from - 1));
+$('next').onclick = () => show(period(kind, anchor ?? new Date()).to);
+
+$('copy').onclick = async () => {
+  const lines = shownEntries().reverse().map(e =>
+    `${day(e.start, { weekday: 'short', day: '2-digit', month: '2-digit' })} ${time(e.start)} – ${time(e.end)}`
+    + `${e.pause ? `, ${e.pause} Min. Pause` : ''}: ${duration(minutes(e))}`);
+  const text = [`Arbeitszeit ${$('label').textContent}`, '', ...lines, '', `Gesamt: ${$('total').textContent}`].join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    $('copy').textContent = 'Kopiert ✓';
+    setTimeout(() => { $('copy').textContent = 'Als Text kopieren'; }, 2000);
+  } catch {
+    alert('Kopieren hat nicht geklappt.');
+  }
+};
+
+function openEditor(entry) {
+  editing = entry;
+  $('editor-title').textContent = entry ? 'Eintrag bearbeiten' : 'Zeit nachtragen';
+  $('delete').hidden = !entry;
+  $('f-date').value = isoDate(entry?.start ?? Date.now());
+  $('f-start').value = entry ? time(entry.start) : '';
+  $('f-end').value = entry ? time(entry.end) : '';
+  $('f-pause').value = entry?.pause ?? 0;
+  check();
+  $('editor').showModal();
+}
+
+const readForm = () => fromForm($('f-date').value, $('f-start').value, $('f-end').value, $('f-pause').value);
+
+function check() {
+  const parsed = readForm();
+  const complete = $('f-date').value && $('f-start').value && $('f-end').value;
+  $('save').disabled = !parsed;
+  $('result').textContent = parsed
+    ? `Arbeitszeit: ${duration(minutes(parsed.entry))}${parsed.overnight ? ' (endet am nächsten Tag)' : ''}`
+    : complete ? 'Bitte Zeiten und Pause prüfen.' : 'Bitte Von und Bis eintragen.';
+}
+
+$('add').onclick = () => openEditor(null);
+$('form').oninput = check;
+$('cancel').onclick = () => $('editor').close();
+$('form').onsubmit = ev => {
+  ev.preventDefault();
+  const parsed = readForm();
+  if (!parsed) return;
+  if (editing) Object.assign(editing, parsed.entry);
+  else state.entries.push({ id: crypto.randomUUID(), ...parsed.entry });
+  $('editor').close();
+  save();
+  show(new Date(parsed.entry.start));
+};
+$('delete').onclick = () => {
+  if (!confirm('Diesen Eintrag wirklich löschen?')) return;
+  state.entries = state.entries.filter(e => e !== editing);
+  $('editor').close();
+  save();
+};
+
+$('export').onclick = async () => {
+  const file = new File([JSON.stringify({ entries: state.entries })], `arbeitszeit-${isoDate(Date.now())}.json`, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file] }); }
+    catch (err) { if (err.name === 'AbortError') return; }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  try {
+    state.entries = mergeBackup(state.entries, await file.text());
+    save();
+    alert('Sicherung geladen.');
+  } catch {
+    alert('Diese Datei ist keine gültige Sicherung.');
+  }
+  $('file').value = '';
+};
+
+// Safari and the installed app keep separate storage, so tracking should only begin after installing.
+$('hint').hidden = navigator.standalone !== false;
+setInterval(() => { if (state.running && !state.running.pausedAt) renderClock(); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+navigator.storage?.persist?.();
+navigator.serviceWorker?.register('sw.js');
+render();
+</script>
+</body>
+</html>
